@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Osaka Smart Map</title>
 <meta name="robots" content="noindex">
 <meta name="description" content="오사카 자동차 생활용 개인 지도: 무료 주차, EV 충전, 매장, 방문 비용 비교">
@@ -24,6 +24,11 @@
 /* 화면 색은 지도 스타일을 따름: 밝은 지도 = 밝은 화면, 다크 지도 = 어두운 화면 (아이폰 다크 모드와 무관) */
 :root[data-map-style=dark]{color-scheme:dark;--bg:#151b1f;--bg2:#1f272c;--ink:#eef3f1;--mute:#9fb1ab;--line:#2c373c;--glass:#151b1feb}
 *{box-sizing:border-box;min-width:0}
+/* 빠른 두 번 탭 확대 끄기 (버튼·화면 전체) */
+html,body,button,a,input,select,textarea,label,.chip,.card{touch-action:manipulation}
+*{-webkit-tap-highlight-color:transparent}
+body{-webkit-user-select:none;user-select:none}
+input,textarea,.kv dd,.note{-webkit-user-select:text;user-select:text}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Hiragino Sans","Apple SD Gothic Neo","Noto Sans KR","Noto Sans JP",sans-serif;overflow:hidden;-webkit-text-size-adjust:100%}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;-webkit-tap-highlight-color:transparent}

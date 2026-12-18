@@ -1,6 +1,6 @@
 // 앱 화면 파일만 캐시합니다. 지도 타일·주소 검색·Supabase 통신은 캐시하지 않습니다.
 // 사용자 데이터는 IndexedDB에 있으므로 이 캐시를 바꾸거나 지워도 데이터에는 영향이 없습니다.
-const V = 'osm-v2.4.0';
+const V = 'osm-v2.4.1';
 const SHELL = ['./', 'index.html', 'app.js', 'config.js', 'manifest.webmanifest', 'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/supabase.js', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/leaflet-maplibre-gl.js', 'icons/icon-192.png', 'icons/icon-180.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL))); });
 self.addEventListener('message', e => { if (e.data === 'skip') self.skipWaiting(); });

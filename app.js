@@ -3,7 +3,7 @@
    - 저장 형식이 바뀌어도 기존 데이터를 버리지 않도록 SCHEMA 버전과 migrate()로 변환합니다. */
 (() => {
 'use strict';
-const APP_VERSION = '2.4.0';
+const APP_VERSION = '2.4.1';
 const SCHEMA = 2;
 const CFG = window.OSM_CONFIG || {};
 const CLOUD_READY = !!(CFG.supabaseUrl && CFG.supabaseKey && window.supabase);
@@ -143,7 +143,7 @@ async function save(p, {silent} = {}) {
 
 // ---------- 지도 ----------
 // 기본은 OpenFreeMap 벡터 지도(무료·키 없음, WebGL로 선명하고 부드럽게 그림). WebGL이 안 되면 국토지리원 이미지 지도로 대체.
-const map = L.map('map', {zoomControl:false, zoomSnap:0.25, zoomDelta:0.5, wheelPxPerZoomLevel:100}).setView([34.6389, 135.5160], 12);
+const map = L.map('map', {zoomControl:false, doubleClickZoom:false, zoomSnap:0.25, zoomDelta:0.5, wheelPxPerZoomLevel:100}).setView([34.6389, 135.5160], 12);
 L.control.scale({imperial:false, position:'bottomleft', maxWidth:90}).addTo(map);
 const OFM_ATTR = '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
 const GSI = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>';
@@ -959,6 +959,11 @@ async function openSnapshots() {
 $('#btnMenu').onclick = () => S.view === 'menu' ? closeSheet() : openMenu();
 async function addSamples() { for (const s of SAMPLES) if (!S.places.find(x => x.id === s.id)) { const p = {photos:[], visits:[], fav:false, deleted:false, created: Date.now(), schema: SCHEMA, ...clone(s)}; S.places.push(p); await save(p, {silent:true}); } renderAll(); }
 $('#sampleDel').onclick = () => openMenu();
+
+// 아이폰 Safari는 user-scalable=no를 무시하므로 화면 전체 확대 제스처를 직접 막음 (지도 두 손가락 확대는 지도가 따로 처리)
+['gesturestart','gesturechange'].forEach(t => document.addEventListener(t, e => e.preventDefault(), {passive:false}));
+let lastTouch = 0;
+document.addEventListener('touchend', e => { const now = Date.now(); if (now - lastTouch < 350 && !e.target.closest('input,textarea,select')) e.preventDefault(); lastTouch = now; }, {passive:false});
 
 // ---------- 시작 ----------
 (async () => {
