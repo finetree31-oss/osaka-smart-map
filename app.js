@@ -3,7 +3,7 @@
    - 저장 형식이 바뀌어도 기존 데이터를 버리지 않도록 SCHEMA 버전과 migrate()로 변환합니다. */
 (() => {
 'use strict';
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.4.0';
 const SCHEMA = 2;
 const CFG = window.OSM_CONFIG || {};
 const CLOUD_READY = !!(CFG.supabaseUrl && CFG.supabaseKey && window.supabase);
@@ -38,6 +38,17 @@ const CATS = [
   {id:'transport',   ko:'공항·교통시설',         c:'#475569', i:'plane'},
 ];
 const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
+// 필터 칩은 큰 묶음으로 (자주 쓰는 '무료 충전'을 맨 앞에)
+const GROUPS = [
+  {id:'evfree', ko:'무료 충전', i:'bolt', c:'#65a30d', cats:['ev_free']},
+  {id:'park',   ko:'주차',     i:'P',    c:'#0891b2', cats:['park_free','park_buy','park_member','park_cheap']},
+  {id:'ev',     ko:'충전 전체', i:'bolt', c:'#ca8a04', cats:['ev_free','ev_paid']},
+  {id:'shop',   ko:'쇼핑·매입', i:'tag',  c:'#7c3aed', cats:['sneaker','tcg','buyback','outlet','super']},
+  {id:'food',   ko:'맛집·카페', i:'fork', c:'#b45309', cats:['food']},
+  {id:'trip',   ko:'관광·교통', i:'cam',  c:'#0369a1', cats:['sight','transport']},
+];
+const GROUP = Object.fromEntries(GROUPS.map(g => [g.id, g]));
+const BASE_DEFAULT = {name:'아베노구청 부근', lat:34.6395, lng:135.5180, approx:true};
 const VSTATUS = {verified:'확인됨', user:'사용자 제공·미검증', unverified:'미확인'};
 
 // 사용자 제공 초기 데이터 = 실제 사용자 데이터 (공식 출처 미검증). updated:0 이라 클라우드의 삭제·수정이 항상 우선.
@@ -119,8 +130,8 @@ function migrate(p) {
 }
 
 // ---------- 상태 ----------
-const S = { places: [], filter: new Set(), favOnly: false, q: '', me: null, sel: new Set(), view: 'map', adding: null,
-  settings: {tiles:'clean', labelLang:'ja', navApp:'yahoo', carMaxKw:null, staleDays:90, mapV:2}, user: null, sync: {state:'off', last:null, err:''} };
+const S = { places: [], group: null, favOnly: false, q: '', me: null, sel: new Set(), view: 'map', adding: null,
+  settings: {tiles:'clean', labelLang:'ja', navApp:'yahoo', base: BASE_DEFAULT, carMaxKw:null, staleDays:90, mapV:2}, user: null, sync: {state:'off', last:null, err:''} };
 const live = () => S.places.filter(p => !p.deleted);
 
 async function save(p, {silent} = {}) {
@@ -133,6 +144,7 @@ async function save(p, {silent} = {}) {
 // ---------- 지도 ----------
 // 기본은 OpenFreeMap 벡터 지도(무료·키 없음, WebGL로 선명하고 부드럽게 그림). WebGL이 안 되면 국토지리원 이미지 지도로 대체.
 const map = L.map('map', {zoomControl:false, zoomSnap:0.25, zoomDelta:0.5, wheelPxPerZoomLevel:100}).setView([34.6389, 135.5160], 12);
+L.control.scale({imperial:false, position:'bottomleft', maxWidth:90}).addTo(map);
 const OFM_ATTR = '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
 const GSI = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>';
 const STYLES = {
@@ -181,22 +193,25 @@ function pinIcon(p) {
 // ---------- 필터 ----------
 function visible() {
   const q = S.q.trim().toLowerCase();
-  return live().filter(p => (!S.filter.size || S.filter.has(p.cat)) && (!S.favOnly || p.fav) &&
+  const cats = S.group ? GROUP[S.group].cats : null;
+  return live().filter(p => (!cats || cats.includes(p.cat)) && (!S.favOnly || p.fav) &&
     (!q || [p.nameJa, p.nameKo, p.address, p.memo, CAT[p.cat]?.ko].join(' ').toLowerCase().includes(q)));
 }
-function withDist(list) { return list.map(p => ({p, d: S.me ? km(S.me, p) : null})).sort((a, b) => (a.d ?? 0) - (b.d ?? 0) || a.p.nameJa.localeCompare(b.p.nameJa, 'ja')); }
+const refPt = () => S.me || S.settings.base || BASE_DEFAULT;
+const refName = () => S.me ? '현재 위치' : (S.settings.base || BASE_DEFAULT).name;
+function withDist(list) { return list.map(p => ({p, d: km(refPt(), p)})).sort((a, b) => (a.d ?? 0) - (b.d ?? 0) || a.p.nameJa.localeCompare(b.p.nameJa, 'ja')); }
 const originTag = p => p.origin === 'sample' ? '<span class="tag v-sample">가상 데이터</span>' : p.origin === 'shared' ? '<span class="tag v-shared">공유받음</span>' : '';
 
 function renderChips() {
-  $('#chips').innerHTML = `<button class="chip ${!S.filter.size && !S.favOnly ? 'on' : ''}" data-k="all">전체</button>` +
-    `<button class="chip ${S.favOnly ? 'on' : ''}" data-k="fav">★ 즐겨찾기</button>` +
-    CATS.map(c => `<button class="chip ${S.filter.has(c.id) ? 'on' : ''}" data-k="${c.id}"><i style="background:${c.c}"></i>${c.ko}</button>`).join('');
+  $('#chips').innerHTML = `<button class="chip ${!S.group && !S.favOnly ? 'on' : ''}" data-k="all">전체</button>` +
+    GROUPS.map(g => `<button class="chip ${S.group === g.id ? 'on' : ''}" data-k="${g.id}" style="${S.group === g.id ? '' : `color:${g.c}`}">${IC[g.i]}<span style="color:var(--ink)">${g.ko}</span></button>`).join('') +
+    `<button class="chip ${S.favOnly ? 'on' : ''}" data-k="fav">★ 즐겨찾기</button>`;
 }
 $('#chips').addEventListener('click', e => {
   const b = e.target.closest('.chip'); if (!b) return; const k = b.dataset.k;
-  if (k === 'all') { S.filter.clear(); S.favOnly = false; }
+  if (k === 'all') { S.group = null; S.favOnly = false; }
   else if (k === 'fav') S.favOnly = !S.favOnly;
-  else S.filter.has(k) ? S.filter.delete(k) : S.filter.add(k);
+  else S.group = S.group === k ? null : k;
   renderAll();
 });
 $('#q').addEventListener('input', e => { S.q = e.target.value; renderAll(); });
@@ -210,12 +225,40 @@ function renderStatus() {
   el.title = {ok:'동기화됨', busy:'동기화 중', err:'동기화 오류', off: S.user ? '대기' : '로그인 안 됨 (이 기기에만 저장)'}[st];
   $('#sampleBar').style.display = n ? 'flex' : 'none'; $('#sampleN').textContent = n;
 }
-function renderAll() { renderChips(); renderMarkers(); renderSel(); renderStatus(); if (S.view === 'list') openList(); }
+const isFree = p => p.cat === 'ev_free' || p.cat === 'park_free' || ['free','memberFree'].includes(p.charging?.priceType);
+const PIN_SVG = '<svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 00-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 00-7-7zm0 9.5A2.5 2.5 0 1112 6a2.5 2.5 0 010 5.5z"/></svg>';
+function renderCar() {
+  const rows = withDist(visible());
+  $('#baseBtn').innerHTML = `${PIN_SVG}${esc(refName())} 기준`;
+  $('#carAll').textContent = `${S.group ? GROUP[S.group].ko + ' ' : '저장한 장소 '}${rows.length}곳 · 거리순 ›`;
+  $('#carRow').innerHTML = rows.slice(0, 12).map(({p, d}) => { const c = CAT[p.cat] || CATS[0];
+    return `<button class="card" data-id="${esc(p.id)}"><div class="dot" style="background:${c.c}">${IC[c.i]}</div><div style="min-width:0"><b>${esc(p.nameJa)}</b><span>${isFree(p) ? '<i class="free">무료</i>' : ''}${esc(c.ko)}${p.origin === 'sample' ? ' · 가상' : ''}</span></div><div class="km">${fmtKm(d)}</div></button>`; }).join('')
+    || '<div class="card" style="width:auto"><span>이 조건의 장소가 없어요. + 버튼으로 추가하세요.</span></div>';
+  updateCarVis();
+}
+function updateCarVis() { document.body.classList.toggle('nocar', sheet.classList.contains('open') || !!S.adding); }
+$('#carRow').addEventListener('click', e => { const c = e.target.closest('[data-id]'); if (!c) return; const p = live().find(x => x.id === c.dataset.id); if (p) { map.setView([p.lat, p.lng], Math.max(map.getZoom(), 15)); openPlace(p.id); } });
+$('#carAll').onclick = () => openList();
+$('#baseBtn').onclick = () => openBase();
+function openBase() {
+  const b = S.settings.base || BASE_DEFAULT;
+  openSheet('<h2>거리 기준 위치</h2><div class="sub">위치 권한 없이도 이 지점에서 가까운 순으로 정렬해요</div>', `
+    <dl class="kv"><dt>지금 기준</dt><dd>${esc(refName())}${S.me ? ' (위치 켜짐)' : b.approx ? ' (대략적 위치)' : ''}</dd></dl>
+    <div class="btns" style="margin-top:12px"><button class="btn pri" id="bCenter">지금 지도 가운데를 기준으로</button>${S.me ? '<button class="btn" id="bMe">현재 위치를 기준으로 저장</button>' : ''}<button class="btn" id="bReset">기본값 (아베노구청 부근)</button></div>
+    <label class="f" for="bName">기준 이름</label><input id="bName" value="${esc(b.name)}" placeholder="예: 집, 회사">
+    <p class="note">현재 위치를 켜면(오른쪽 위치 버튼) 그동안은 현재 위치가 기준이 돼요.</p>`);
+  const setB = async v => { S.settings.base = v; await setMeta('settings', S.settings); renderAll(); openBase(); toast('기준 위치를 바꿨어요'); };
+  $('#bCenter').onclick = () => { const c = map.getCenter(); setB({name: $('#bName').value.trim() || '내 기준 위치', lat: +c.lat.toFixed(6), lng: +c.lng.toFixed(6)}); };
+  if ($('#bMe')) $('#bMe').onclick = () => setB({name: $('#bName').value.trim() || '내 기준 위치', lat: +S.me.lat.toFixed(6), lng: +S.me.lng.toFixed(6)});
+  $('#bReset').onclick = () => setB(BASE_DEFAULT);
+  $('#bName').onchange = e => { const v = e.target.value.trim(); if (v) setB({...(S.settings.base || BASE_DEFAULT), name: v, approx: false}); };
+}
+function renderAll() { renderChips(); renderMarkers(); renderSel(); renderStatus(); renderCar(); if (S.view === 'list') openList(); }
 
 // ---------- 시트 ----------
 const sheet = $('#sheet');
-function openSheet(title, body, full) { $('#shTitle').innerHTML = title; $('#shBody').innerHTML = body; $('#shBody').onclick = null; sheet.classList.add('open'); sheet.classList.toggle('full', !!full); $('#shBody').scrollTop = 0; }
-function closeSheet() { sheet.classList.remove('open'); setView('map'); }
+function openSheet(title, body, full) { $('#shTitle').innerHTML = title; $('#shBody').innerHTML = body; $('#shBody').onclick = null; sheet.classList.add('open'); sheet.classList.toggle('full', !!full); $('#shBody').scrollTop = 0; updateCarVis(); }
+function closeSheet() { sheet.classList.remove('open'); setView('map'); updateCarVis(); }
 $('#shClose').addEventListener('click', closeSheet);
 function setView(v) { S.view = v; ['Map','List','Cost','Route'].forEach(n => $('#t' + n).classList.toggle('on', v === n.toLowerCase())); }
 
@@ -297,7 +340,7 @@ const priceLabel = c => ({free:'무료', memberFree:'회원 무료' + (c.price !
 async function openPlace(id) {
   const p = live().find(x => x.id === id); if (!p) return;
   setView('map');
-  const c = CAT[p.cat] || CATS[0]; const d = S.me ? km(S.me, p) : null; const pk = p.parking, ch = p.charging;
+  const c = CAT[p.cat] || CATS[0]; const d = km(refPt(), p); const pk = p.parking, ch = p.charging;
   const visits = (p.visits || []).map((v, i) => ({...v, i})).sort((a, b) => b.date.localeCompare(a.date));
   const title = `<h2>${esc(p.nameJa)}</h2><div class="sub">${esc(p.nameKo || '')}${p.nameKo ? ' · ' : ''}<span style="color:${c.c}">●</span> ${esc(c.ko)}${d != null ? ' · ' + fmtKm(d) : ''}</div>`;
   const body = `
@@ -496,12 +539,73 @@ async function geocode(q) {
 }
 
 // ---------- 장소 추가 ----------
-function blank() { return {id: uid(), origin:'user', cat: S.filter.size === 1 ? [...S.filter][0] : 'park_free', nameJa:'', nameKo:'', address:'', hours:'', url:'', phone:'', memo:'', parking:null, charging:null, verify:{status:'unverified', date:'', source:'', note:''}, fav:false, photos:[], visits:[], created: Date.now(), deleted:false, schema: SCHEMA}; }
-function startAdd(o) { S.adding = o || {draft: blank(), isNew: true}; sheet.classList.remove('open'); $('#addHint').style.display = 'flex'; }
-$('#btnAdd').onclick = () => startAdd();
-$('#addCancel').onclick = () => { const a = S.adding; S.adding = null; $('#addHint').style.display = 'none'; if (a && !a.isNew) openPlace(a.draft.id); };
+function blank() { return {id: uid(), origin:'user', cat: S.group ? GROUP[S.group].cats[0] : 'ev_free', nameJa:'', nameKo:'', address:'', hours:'', url:'', phone:'', memo:'', parking:null, charging:null, verify:{status:'unverified', date:'', source:'', note:''}, fav:false, photos:[], visits:[], created: Date.now(), deleted:false, schema: SCHEMA}; }
+function startAdd(o) { S.adding = o || {draft: blank(), isNew: true}; sheet.classList.remove('open'); $('#addHint').style.display = 'flex'; updateCarVis(); }
+$('#btnAdd').onclick = () => openAddMenu();
+function openAddMenu() {
+  openSheet('<h2>장소 추가</h2>', `<div class="btns" style="flex-direction:column;align-items:stretch">
+    <button class="btn pri" id="amEv">${IC.bolt.replace('<svg', '<svg width="18" height="18" fill="currentColor"')} 무료 충전소 빠른 추가 (EneChange 등에서 붙여넣기)</button>
+    <button class="btn" id="amMap">지도에서 위치를 탭해서 추가</button>
+    ${S.me ? '<button class="btn" id="amHere">현재 위치에 추가</button>' : ''}</div>`);
+  $('#amEv').onclick = () => openQuickEv();
+  $('#amMap').onclick = () => startAdd();
+  if ($('#amHere')) $('#amHere').onclick = () => { startAdd(); placeAt(S.me.lat, S.me.lng); };
+}
+// EneChange 앱에서 '공유'·복사한 글이나 이름·주소를 붙여넣으면 무료 충전소로 빠르게 등록
+function parsePaste(t) {
+  const lines = t.split(/\n+/).map(x => x.trim()).filter(Boolean);
+  const url = (t.match(/https?:\/\/\S+/) || [''])[0];
+  const coord = t.match(/(3\d\.\d{3,})\s*,\s*(13\d\.\d{3,})/);
+  const addr = lines.find(l => /(大阪|京都|兵庫|奈良|和歌山|滋賀|〒|[都道府県].+[市区町村])/.test(l) && !/^https?:/.test(l)) || '';
+  const name = lines.find(l => !/^https?:/.test(l) && l !== addr && !/^〒/.test(l)) || '';
+  const kw = (t.match(/(\d+(?:\.\d+)?)\s*kW/i) || [])[1];
+  return {name, addr: addr.replace(/^〒\s?\d{3}-?\d{4}\s*/, ''), url, lat: coord ? +coord[1] : null, lng: coord ? +coord[2] : null, kw: kw ? +kw : null, fast: /急速|CHAdeMO|チャデモ/i.test(t)};
+}
+function openQuickEv() {
+  openSheet('<h2>무료 충전소 빠른 추가</h2><div class="sub">EneChange 앱에서 확인한 내용을 붙여넣거나 입력하세요</div>', `
+  <label class="f" for="qPaste">붙여넣기 (이름·주소·링크, 여러 줄 가능)</label><textarea id="qPaste" placeholder="예)\nイオンモール○○\n大阪府大阪市○○区…\nhttps://…"></textarea>
+  <label class="f" for="qName">장소명</label><input id="qName">
+  <label class="f" for="qAddr">주소</label><input id="qAddr">
+  <div class="btns" style="margin-top:8px"><button class="btn sm" id="qGeo" type="button">주소로 위치 찾기</button><button class="btn sm" id="qPick" type="button">지도에서 지정</button></div>
+  <div id="qGeoOut" class="note"></div>
+  <div class="grid2"><div><label class="f" for="qLat">위도</label><input id="qLat" inputmode="decimal"></div><div><label class="f" for="qLng">경도</label><input id="qLng" inputmode="decimal"></div></div>
+  <div class="grid2"><div><label class="f" for="qType">종류</label><select id="qType"><option value="普通">완속(普通)</option><option value="急速">급속(急速)</option></select></div>
+  <div><label class="f" for="qKw">출력(kW)</label><input id="qKw" inputmode="decimal"></div></div>
+  <label class="f" for="qCond">이용 조건 (예: 買い物客限定, 営業時間内, 要受付)</label><input id="qCond">
+  <label class="chk"><input type="checkbox" id="qMem"> 회원·구매 조건이 있는 무료</label>
+  <label class="f" for="qUrl">링크 (EneChange 스팟 페이지 등)</label><input id="qUrl" inputmode="url">
+  <p class="note">출처는 'EV充電エネチェンジ 앱'과 오늘 날짜(${today()})로 기록돼요. 현장에서 다시 확인하면 [오늘 확인함]으로 갱신하세요.</p>
+  <div class="btns" style="margin-top:12px"><button class="btn pri" id="qSave">저장</button><button class="btn" id="qBack">취소</button></div>`, true);
+  $('#qPaste').oninput = e => { const r = parsePaste(e.target.value);
+    if (r.name) $('#qName').value = r.name; if (r.addr) $('#qAddr').value = r.addr; if (r.url) $('#qUrl').value = r.url;
+    if (r.lat) { $('#qLat').value = r.lat; $('#qLng').value = r.lng; } if (r.kw) $('#qKw').value = r.kw; $('#qType').value = r.fast ? '急速' : '普通'; };
+  $('#qGeo').onclick = () => geocodeTo($('#qAddr').value || $('#qName').value, '#qGeoOut', '#qLat', '#qLng');
+  $('#qBack').onclick = closeSheet;
+  const build = () => ({...blank(), cat:'ev_free', nameJa: $('#qName').value.trim(), address: $('#qAddr').value.trim(), url: $('#qUrl').value.trim(),
+    lat: num($('#qLat').value), lng: num($('#qLng').value),
+    charging: {type: $('#qType').value, kw: num($('#qKw').value), priceType: $('#qMem').checked ? 'memberFree' : 'free', price: null, connectors:'', conditions: $('#qCond').value.trim()},
+    verify: {status:'verified', date: today(), source:'EV充電エネチェンジ 앱', note:'앱 정보 기준. 현장 조건은 방문 시 확인'}});
+  $('#qPick').onclick = () => startAdd({draft: build(), isNew: true});
+  $('#qSave').onclick = async () => { const p = build();
+    if (!p.nameJa) return toast('장소명을 입력하세요');
+    if (p.lat == null || p.lng == null) return toast('위치를 정해 주세요 (주소로 찾기 또는 지도에서 지정)');
+    if (p.url && !/^https?:\/\//i.test(p.url)) p.url = 'https://' + p.url;
+    S.places.push(p); await save(p); S.group = 'evfree'; renderAll(); map.setView([p.lat, p.lng], 15); openPlace(p.id); toast('무료 충전소를 저장했어요'); };
+}
+async function geocodeTo(q, outSel, latSel, lngSel) {
+  const out = $(outSel); if (!q) { out.textContent = '주소나 장소명을 먼저 입력하세요'; return; }
+  const wait = 1100 - (Date.now() - lastGeo); if (wait > 0) await new Promise(r => setTimeout(r, wait)); lastGeo = Date.now();
+  out.textContent = '찾는 중…';
+  try { const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=jp&accept-language=ja&q=${encodeURIComponent(q)}`);
+    if (!r.ok) throw 0; const js = await r.json();
+    if (!js.length) { out.textContent = '결과가 없어요. 주소를 짧게(번지까지) 하거나 [지도에서 지정]을 쓰세요.'; return; }
+    out.innerHTML = js.map((x, i) => `<button class="btn sm" type="button" data-g="${i}" style="margin:4px 0;text-align:left">${esc(x.display_name)}</button>`).join('') + '<div>검색: © OpenStreetMap contributors (Nominatim)</div>';
+    out.onclick = e => { const i = e.target.closest('[data-g]')?.dataset.g; if (i == null) return; $(latSel).value = (+js[i].lat).toFixed(6); $(lngSel).value = (+js[i].lon).toFixed(6); out.textContent = '위치를 넣었어요. 저장 후 지도에서 위치를 확인하세요.'; };
+  } catch { out.textContent = '검색하지 못했어요 (오프라인이거나 검색 서버 응답 없음).'; }
+}
+$('#addCancel').onclick = () => { const a = S.adding; S.adding = null; $('#addHint').style.display = 'none'; updateCarVis(); if (a && !a.isNew) openPlace(a.draft.id); };
 $('#addHere').onclick = () => { if (!S.me) return toast('먼저 오른쪽 아래 위치 버튼으로 현재 위치를 켜 주세요'); placeAt(S.me.lat, S.me.lng); };
-function placeAt(lat, lng) { const a = S.adding; if (!a) return; S.adding = null; $('#addHint').style.display = 'none';
+function placeAt(lat, lng) { const a = S.adding; if (!a) return; S.adding = null; $('#addHint').style.display = 'none'; updateCarVis();
   a.draft.lat = +lat.toFixed(6); a.draft.lng = +lng.toFixed(6); openEdit(a.draft, a.isNew); }
 map.on('click', e => { if (S.adding) placeAt(e.latlng.lat, e.latlng.lng); });
 
@@ -512,7 +616,7 @@ $('#btnLoc').onclick = () => {
   navigator.geolocation.getCurrentPosition(pos => {
     S.me = {lat: pos.coords.latitude, lng: pos.coords.longitude};
     if (meMarker) meMarker.setLatLng(S.me); else meMarker = L.marker(S.me, {icon: L.divIcon({className:'', html:'<div class="me"></div>', iconSize:[18,18]}), interactive:false}).addTo(map);
-    map.setView(S.me, Math.max(map.getZoom(), 14)); toast('현재 위치를 표시했어요'); if (S.view === 'list') openList();
+    map.setView(S.me, Math.max(map.getZoom(), 14)); toast('현재 위치를 표시했어요'); renderCar(); if (S.view === 'list') openList();
   }, err => toast(err.code === 1 ? '위치 권한이 꺼져 있어요. iPhone 설정 > 개인정보 보호 > 위치 서비스에서 허용할 수 있어요.' : '위치를 가져오지 못했어요', 5000), {enableHighAccuracy:true, timeout:15000, maximumAge:30000});
 };
 
@@ -520,9 +624,9 @@ $('#btnLoc').onclick = () => {
 let nearKm = 0;
 function openList() {
   setView('list');
-  let rows = withDist(visible()); if (S.me && nearKm) rows = rows.filter(r => r.d <= nearKm);
-  openSheet(`<h2>목록</h2><div class="sub">${rows.length}곳${S.me ? ' · 가까운 순' : ' · 위치를 켜면 가까운 순으로 정렬돼요'}</div>`, `
-  ${S.me ? `<div class="chips" style="padding-top:0">${[0,1,3,5,10].map(k => `<button class="chip ${nearKm === k ? 'on' : ''}" data-near="${k}">${k ? k + 'km 이내' : '전체 거리'}</button>`).join('')}</div>` : ''}
+  let rows = withDist(visible()); if (nearKm) rows = rows.filter(r => r.d <= nearKm);
+  openSheet(`<h2>목록</h2><div class="sub">${rows.length}곳· ${esc(refName())}에서 가까운 순</div>`, `
+  ${true ? `<div class="chips" style="padding-top:0">${[0,1,3,5,10].map(k => `<button class="chip ${nearKm === k ? 'on' : ''}" data-near="${k}">${k ? k + 'km 이내' : '전체 거리'}</button>`).join('')}</div>` : ''}
   ${rows.map(({p, d}) => { const c = CAT[p.cat] || CATS[0]; const st = p.verify?.status;
     return `<div class="row" data-id="${esc(p.id)}" role="button" tabindex="0"><div class="dot" style="background:${c.c}">${IC[c.i]}</div>
     <div class="t"><b>${p.fav ? '★ ' : ''}${esc(p.nameJa)}</b><span>${esc(c.ko)}${p.nameKo ? ' · ' + esc(p.nameKo) : ''}${p.origin !== 'sample' && st !== 'verified' ? ' · ' + esc(VSTATUS[st] || '미확인') : ''}</span> ${originTag(p)}</div>
@@ -531,6 +635,7 @@ function openList() {
 }
 $('#tList').onclick = () => S.view === 'list' ? closeSheet() : openList();
 $('#tMap').onclick = () => closeSheet();
+$('#zIn').onclick = () => map.zoomIn(); $('#zOut').onclick = () => map.zoomOut();
 
 // ---------- 비용 비교 ----------
 let cmp = {stay:90, spent:0, member:true, chg:0, scope:'vis'};
@@ -540,7 +645,7 @@ function openCost() {
   const rows = src.filter(p => p.parking || p.charging).map(p => {
     const pf = parkingFee(p, cmp.stay, cmp.spent, cmp.member), cc = chargeCost(p, cmp.chg, cmp.member);
     const unknown = (p.parking && pf.fee == null) || (p.charging && cmp.chg && cc.cost == null) || (!p.charging && cmp.chg > 0);
-    return {p, pf, cc, total: unknown ? null : (pf.fee || 0) + (cc.cost || 0), d: S.me ? km(S.me, p) : null};
+    return {p, pf, cc, total: unknown ? null : (pf.fee || 0) + (cc.cost || 0), d: km(refPt(), p)};
   }).sort((a, b) => (a.total ?? Infinity) - (b.total ?? Infinity) || (a.d ?? 0) - (b.d ?? 0));
   const maxT = Math.max(1, ...rows.map(r => r.total || 0));
   openSheet(`<h2>방문 비용 비교</h2><div class="sub">주차비 + 충전비 합계, 싼 순</div>`, `
