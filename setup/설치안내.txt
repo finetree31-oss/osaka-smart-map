@@ -1,0 +1,69 @@
+Osaka Smart Map v2 — 설치 안내
+(PC에서 진행하는 걸 추천해요. 전부 무료 플랜으로 가능하며, 약 20~30분 걸려요.)
+
+────────────────────────────────
+1단계. Supabase 프로젝트 만들기 (계정·클라우드 저장소)
+────────────────────────────────
+1) https://supabase.com 에 가입하고 New project를 눌러요.
+   - Region: Northeast Asia (Tokyo) 추천
+   - Database password: 직접 정하고 안전한 곳에 보관하세요. 앱에는 넣지 않아요.
+2) 왼쪽 메뉴의 SQL Editor → New query를 열어요.
+   이 폴더의 supabase-setup.sql 내용을 전부 붙여넣고 Run을 눌러요.
+   (장소 테이블, 본인 데이터만 접근하는 보안 규칙(RLS), 비공개 사진 저장소가 만들어져요.)
+3) Authentication 메뉴의 Sign In / Providers(이메일 설정)에서
+   "새 사용자 가입 허용(Allow new users to sign up)"을 꺼요.
+   → 앱 주소를 아는 사람이라도 계정을 새로 만들 수 없게 돼요.
+4) Authentication → Users → Add user → Create new user 를 눌러요.
+   내 이메일·비밀번호를 입력하고 Auto Confirm을 켠 뒤 만들어요.
+   (여자친구용 계정이 필요하면 하나 더 만드세요. 계정마다 데이터는 따로 저장돼요.)
+5) Project Settings → API Keys(또는 Data API)에서 두 가지를 복사해요.
+   - Project URL (https://xxxx.supabase.co)
+   - Publishable key (sb_publishable_...)  ※ 옛 프로젝트라면 anon public 키
+   ⚠ Secret key / service_role 키는 절대 복사해서 앱에 넣지 마세요.
+
+────────────────────────────────
+2단계. config.js 에 연결 정보 넣기
+────────────────────────────────
+앱 폴더의 config.js를 메모장으로 열어 따옴표 안을 채워요.
+  supabaseUrl: 'https://xxxx.supabase.co',
+  supabaseKey: 'sb_publishable_xxxx'
+Publishable 키는 웹 앱에 넣도록 만들어진 공개용 키예요. 데이터 보호는 1단계의 보안 규칙(RLS)이 맡아요.
+비워 두면 로그인 없이 그 기기에만 저장하는 모드로 동작해요.
+
+────────────────────────────────
+3단계. GitHub Pages로 올리기 (https 주소 만들기)
+────────────────────────────────
+1) github.com 가입 → 오른쪽 위 + → New repository
+   이름 예: osaka-smart-map / Public → Create repository
+   (무료 계정에서 GitHub Pages를 쓰려면 공개 저장소여야 해요. 저장소에 올라가는 건 앱 코드와
+    공개용 키뿐이고, 장소·사진 데이터는 올라가지 않아요.)
+2) "uploading an existing file" → OsakaSmartMap 폴더 안의 파일·폴더 전부
+   (index.html, app.js, config.js, sw.js, manifest.webmanifest, icons, vendor, setup)를 끌어다 놓고 Commit changes
+3) Settings → Pages → Branch: main, 폴더 / (root) → Save
+4) 1~2분 뒤 https://<GitHub아이디>.github.io/osaka-smart-map/ 에서 열려요. 이 주소가 앱 접속 URL이에요.
+
+────────────────────────────────
+4단계. 아이폰에 설치하고 로그인
+────────────────────────────────
+1) Safari로 위 주소 열기 → 공유 버튼 → "홈 화면에 추가"
+2) 홈 화면 아이콘으로 앱을 열고, 오른쪽 위 사람 아이콘에서 로그인해요.
+   (Safari와 홈 화면 앱은 저장소가 따로예요. 홈 화면 앱에서 로그인하세요.)
+3) 처음 쓸 때 보이는 [가상] 장소 3곳은 기능 체험용이에요.
+   상단 바의 [관리·일괄 삭제]나 메뉴 → 데이터 현황에서 한 번에 지울 수 있어요.
+4) PC나 다른 휴대폰에서도 같은 주소로 열고 같은 계정으로 로그인하면 같은 데이터가 보여요.
+
+────────────────────────────────
+앱을 업데이트할 때 (데이터는 그대로 유지돼요)
+────────────────────────────────
+- GitHub 저장소에서 바뀐 파일만 다시 올리세요. config.js는 덮어쓰지 마세요.
+- sw.js 첫 부분의 버전 문자열(osm-v2.0.0)을 올리면 휴대폰에 '새 버전이 있어요' 알림이 떠요.
+- 장소 데이터는 기기 저장소(IndexedDB)와 Supabase에 있고 앱 파일과 분리돼 있어서,
+  앱 파일을 바꿔도 지워지지 않아요. 저장 형식이 바뀌면 앱이 기존 데이터를 자동 변환해요.
+
+────────────────────────────────
+꼭 알아 둘 점
+────────────────────────────────
+- Supabase 무료 프로젝트는 일주일 동안 사용이 적으면 일시정지돼요(정지 전 이메일 안내가 와요).
+  정지돼도 휴대폰 앱은 기기 저장소로 계속 동작하고, 대시보드에서 프로젝트를 다시 시작하면 동기화가 재개돼요.
+- 무료 플랜에는 서버 자동 백업이 없어요. 앱 메뉴의 [백업 파일 저장]을 가끔 눌러 iCloud Drive에 보관하세요.
+- 앱 비밀번호를 잊었을 때는 Supabase 대시보드 → Authentication → Users에서 비밀번호를 다시 설정할 수 있어요.

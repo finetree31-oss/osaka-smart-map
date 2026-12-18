@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Osaka Smart Map</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="오사카 자동차 생활용 개인 지도: 무료 주차, EV 충전, 매장, 방문 비용 비교">
+<meta name="theme-color" content="#0b5d4b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Smart Map">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#101614);--bg2:light-dark(#f2f5f4,#18201e);--ink:light-dark(#111a17,#eef3f1);--mute:light-dark(#5b6b66,#9fb1ab);
+--line:light-dark(#dbe3e0,#2a3633);--acc:#0b5d4b;--acc2:#00a86b;--warn:#c2410c;--ok:#15803d;
+--st:env(safe-area-inset-top);--sb:env(safe-area-inset-bottom)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Hiragino Sans","Apple SD Gothic Neo","Noto Sans KR","Noto Sans JP",sans-serif;overflow:hidden;-webkit-text-size-adjust:100%}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+input,select,textarea{font-size:16px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+textarea{min-height:72px;resize:vertical}
+:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+#map{position:fixed;inset:0;z-index:1;background:#f2f1ec}
+[data-map-style=dark] #map{background:#1c1f24}
+.chips.wrap{flex-wrap:wrap;overflow:visible}
+.leaflet-control-attribution{background:#fffc!important;border-radius:8px 0 0 0;padding:1px 6px!important}
+.leaflet-container{font:inherit}
+.leaflet-bottom{bottom:calc(var(--sb) + 78px)}
+.leaflet-control-attribution{font-size:11px}
+.pin{width:34px;height:34px;border-radius:50% 50% 50% 6px;transform:rotate(-45deg);display:grid;place-items:center;border:2.5px solid #fff;box-shadow:0 6px 14px -4px #0007,0 1px 3px #0003;transition:transform .15s}
+.leaflet-marker-icon:active .pin{transform:rotate(-45deg) scale(1.12)}
+.pin svg{transform:rotate(45deg);width:18px;height:18px;fill:#fff}
+.pin.fav{outline:3px solid #facc15}
+.pin.sel{outline:3px solid #111}
+.me{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 1px 4px #0005;position:relative}
+.me::after{content:'';position:absolute;inset:-12px;border-radius:50%;background:#1a73e833;animation:pulse 2s ease-out infinite}
+@keyframes pulse{from{transform:scale(.4);opacity:1}to{transform:scale(1.4);opacity:0}}
+.ordn{background:#111;color:#fff;border-radius:12px;padding:0 7px;font-weight:700;font-size:13px;border:2px solid #fff}
+
+/* top bar */
+#top{position:fixed;left:0;right:0;top:0;z-index:20;padding:calc(var(--st) + 8px) 10px 6px;pointer-events:none}
+#top>*{pointer-events:auto}
+.bar{display:flex;gap:8px;align-items:center}
+.bar input{flex:1;border-radius:999px;box-shadow:0 2px 10px #0002;border:0;background:var(--bg);height:46px;padding-left:16px}
+.icbtn{flex:none;width:46px;height:46px;border-radius:50%;border:0;background:var(--bg);box-shadow:0 2px 10px #0002;display:grid;place-items:center}
+.icbtn svg{width:22px;height:22px;fill:currentColor}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:8px 0 4px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;display:flex;align-items:center;gap:6px;border:0;border-radius:999px;padding:7px 12px;background:var(--bg);box-shadow:0 1px 6px #0002;font-size:14px;white-space:nowrap;min-height:36px}
+.chip i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.chip.on{background:var(--acc);color:#fff}
+.chip.off{opacity:.55}
+.acct{position:relative}
+.sdot{position:absolute;right:6px;top:6px;width:11px;height:11px;border-radius:50%;border:2px solid var(--bg)}
+.sdot.ok{background:#16a34a}.sdot.busy{background:#f59e0b}.sdot.err{background:#dc2626}.sdot.off{background:#9ca3af}
+.pill{margin-top:6px;display:flex;align-items:center;gap:10px;justify-content:space-between;background:#111;color:#fff;border-radius:12px;padding:6px 6px 6px 12px;font-size:14px;width:max-content;max-width:100%}
+.pill button{border:0;border-radius:8px;background:#fff;color:#111;padding:8px 10px;min-height:36px;font-size:14px}
+.pin.sample{border-style:dashed;opacity:.8}
+.fatal{position:fixed;inset:0;z-index:99;background:var(--bg);padding:40px 20px;font-size:17px}
+</style>
+</head>
+<body>
+<div id="map" aria-label="지도"></div>
+
+<div id="top">
+  <div class="bar">
+    <input id="q" type="search" placeholder="장소·메모 검색 (일본어/한국어)" aria-label="검색">
+    <button class="icbtn acct" id="btnAcct" aria-label="계정·동기화"><svg viewBox="0 0 24 24"><path d="M12 12a5 5 0 100-10 5 5 0 000 10zm0 2c-4.4 0-8 2.2-8 5v3h16v-3c0-2.8-3.6-5-8-5z"/></svg><span id="syncDot" class="sdot off"></span></button>
+    <button class="icbtn" id="btnMenu" aria-label="설정·데이터"><svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg></button>
+  </div>
+  <div class="chips" id="chips"></div>
+  <div id="sampleBar" class="pill" style="display:none"><span>가상 데이터 <b id="sampleN">0</b>곳 표시 중</span><button id="sampleDel">관리·일괄 삭제</button></div>
+  <div id="updBar" class="pill" style="display:none"><span>새 버전이 있어요 (데이터는 유지돼요)</span><button id="updGo">업데이트</button></div>
+</div>
+
+<style>
+/* floating controls */
+#fabs{position:fixed;right:12px;bottom:calc(var(--sb) + 92px);z-index:15;display:flex;flex-direction:column;gap:10px}
+#dock{position:fixed;left:12px;right:12px;bottom:calc(var(--sb) + 12px);z-index:15;display:flex;gap:8px;background:var(--bg);border-radius:18px;box-shadow:0 4px 18px #0003;padding:6px}
+#dock button{flex:1;border:0;background:none;border-radius:12px;padding:8px 2px;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:52px}
+#dock button svg{width:22px;height:22px;fill:currentColor}
+#dock button.on{background:var(--bg2);color:var(--acc)}
+.badge{background:var(--warn);color:#fff;border-radius:999px;font-size:11px;padding:0 6px;margin-left:2px}
+#addHint{position:fixed;left:50%;top:calc(var(--st) + 120px);transform:translateX(-50%);z-index:30;background:#111;color:#fff;padding:10px 14px;border-radius:12px;display:none;gap:10px;align-items:center;font-size:14px}
+#addHint button{background:#fff;color:#111;border:0;border-radius:8px;padding:8px 10px;min-height:36px}
+#toast{position:fixed;left:50%;bottom:calc(var(--sb) + 90px);transform:translateX(-50%);z-index:60;background:#111;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw}
+#toast.show{opacity:1}
+</style>
+<div id="fabs">
+  <button class="icbtn" id="btnLoc" aria-label="내 위치"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 100 8 4 4 0 000-8zm9 3h-2.07A7 7 0 0013 5.07V3h-2v2.07A7 7 0 005.07 11H3v2h2.07A7 7 0 0011 18.93V21h2v-2.07A7 7 0 0018.93 13H21zm-9 6a5 5 0 110-10 5 5 0 010 10z"/></svg></button>
+  <button class="icbtn" id="btnAdd" aria-label="장소 추가" style="background:var(--acc);color:#fff"><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></button>
+</div>
+<nav id="dock">
+  <button id="tMap" class="on"><svg viewBox="0 0 24 24"><path d="M15 5.1L9 3 3 5v16l6-2.1 6 2.1 6-2V3zM10 5.5l4 1.4v11.6l-4-1.4z"/></svg>지도</button>
+  <button id="tList"><svg viewBox="0 0 24 24"><path d="M4 6h2v2H4zm4 0h12v2H8zM4 11h2v2H4zm4 0h12v2H8zm-4 5h2v2H4zm4 0h12v2H8z"/></svg>목록</button>
+  <button id="tCost"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 15v2h-2v-2H8v-2h5a1 1 0 000-2h-2a3 3 0 010-6V5h2v2h3v2h-5a1 1 0 000 2h2a3 3 0 010 6z"/></svg>비용비교</button>
+  <button id="tRoute"><svg viewBox="0 0 24 24"><path d="M6 3a3 3 0 00-1 5.83V15a5 5 0 005 5h4.17A3 3 0 1018 16.17V16h-2v.17A3 3 0 0014.17 18H10a3 3 0 01-3-3V8.83A3 3 0 006 3z"/></svg><span>경로·공유<span id="selCount"></span></span></button>
+</nav>
+<div id="addHint"><span>지도에서 위치를 탭하세요</span><button id="addHere">현재 위치</button><button id="addCancel">취소</button></div>
+<div id="toast" role="status"></div>
+
+<style>
+/* sheets */
+.sheet{position:fixed;left:8px;right:8px;bottom:calc(var(--sb) + 80px);z-index:40;background:var(--bg);border-radius:20px;box-shadow:0 -6px 30px #0004;max-height:calc(100dvh - var(--st) - var(--sb) - 150px);display:none;flex-direction:column}
+.sheet.open{display:flex}
+.sheet.full{top:calc(var(--st) + 8px);max-height:none}
+#dock{z-index:50}
+.sh-head{display:flex;align-items:flex-start;gap:10px;padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+.sh-head h2{margin:0;font-size:20px;line-height:1.25}
+.sh-head .sub{color:var(--mute);font-size:14px}
+.sh-head .x{margin-left:auto;flex:none;width:44px;height:44px;border:0;border-radius:50%;background:var(--bg2);font-size:22px;line-height:1}
+.sh-body{overflow-y:auto;padding:12px 16px 24px;-webkit-overflow-scrolling:touch}
+.sec{margin:14px 0}
+.sec h3{margin:0 0 6px;font-size:15px;color:var(--mute);font-weight:600}
+.kv{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:4px 10px;font-size:15px}
+.kv dt{color:var(--mute)}.kv dd{margin:0;overflow-wrap:anywhere}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.btn{border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:10px 14px;min-height:44px;font-size:15px;text-decoration:none;color:inherit;display:inline-flex;align-items:center;gap:6px}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.sm{padding:6px 10px;min-height:36px;font-size:14px}
+.btn.danger{color:var(--warn);border-color:var(--warn)}
+.btn:disabled{opacity:.45}
+.tag{display:inline-block;font-size:12px;border-radius:999px;padding:2px 9px;font-weight:600}
+.v-sample{background:#e0e7ff;color:#312e81}.v-shared{background:#fce7f3;color:#831843}
+.v-verified{background:#dcfce7;color:#14532d}.v-user{background:#fef3c7;color:#78350f}.v-unverified{background:#fee2e2;color:#7f1d1d}.v-stale{background:#ffedd5;color:#7c2d12}
+.note{font-size:13px;color:var(--mute)}
+.warnbox{background:light-dark(#fff7ed,#2a1a0f);border:1px solid light-dark(#fed7aa,#7c2d12);border-radius:12px;padding:10px 12px;font-size:14px}
+.photos{display:flex;gap:8px;overflow-x:auto}
+.photos img{height:110px;border-radius:10px;flex:none}
+.row{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
+.row .dot{width:34px;height:34px;border-radius:50%;flex:none;display:grid;place-items:center}
+.row .dot svg{width:18px;height:18px;fill:#fff}
+.row .t{flex:1}
+.row .t b{display:block;font-weight:600;overflow-wrap:anywhere}
+.row .t span{font-size:13px;color:var(--mute)}
+.row .r{text-align:right;font-size:14px;flex:none}
+.big{font-size:22px;font-weight:700}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+label.f{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+.chk{display:flex;align-items:center;gap:8px;min-height:44px}
+.chk input{width:22px;height:22px}
+fieldset{border:1px solid var(--line);border-radius:12px;padding:6px 12px 12px;margin:12px 0}
+legend{font-weight:600;padding:0 6px}
+.tier{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px;gap:6px;margin-top:6px}
+.tier button{border:0;background:var(--bg2);border-radius:10px}
+.bars .b{height:10px;border-radius:6px;background:var(--acc2)}
+</style>
+
+<section class="sheet" id="sheet" aria-modal="true" role="dialog">
+  <div class="sh-head"><div id="shTitle"></div><button class="x" id="shClose" aria-label="닫기">×</button></div>
+  <div class="sh-body" id="shBody"></div>
+</section>
+<input type="file" id="fileImport" accept="application/json,.json" hidden>
+<input type="file" id="filePhoto" accept="image/*" multiple hidden>
+
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="vendor/leaflet-maplibre-gl.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
